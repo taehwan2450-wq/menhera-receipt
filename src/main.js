@@ -2,16 +2,28 @@ import './styles.css';
 import {
   QUESTIONS,
   METRICS,
+  MODES,
   DISCLAIMER,
   computeResult,
+  computeDuo,
   sanitizeNick,
   displayNick,
   formatDate,
   buildShareUrl,
   parseShareParams,
   barcodeBars,
+  questionFor,
+  modeInfo,
+  buildStoryCopy,
 } from './data.js';
-import { storyBlob, buildReceiptViewModel, ensureCanvasFonts } from './receiptCanvas.js';
+import {
+  storyBlob,
+  duoStoryBlob,
+  buildReceiptViewModel,
+  buildDuoViewModel,
+  ensureCanvasFonts,
+} from './receiptCanvas.js';
+import * as sound from './sound.js';
 
 const app = document.getElementById('app');
 const TOTAL = QUESTIONS.length;
@@ -19,17 +31,54 @@ const TOTAL = QUESTIONS.length;
 const state = {
   screen: 'home',
   nick: '',
+  mode: 'dating',
   qIndex: 0,
   answers: Array(TOTAL).fill(null),
   result: null,
   meta: null,
   friend: parseShareParams(window.location.search),
+  challenger: null,
+  tab: 'personal',
+  fresh: false,
   busy: false,
   saving: false,
 };
 
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+/* ───────────────────────── 사운드 · 진동 ───────────────────────── */
+let muteBtn = null;
+function updateMuteButton() {
+  if (!muteBtn) return;
+  const muted = sound.isMuted();
+  muteBtn.textContent = muted ? '🔇' : '🔊';
+  muteBtn.setAttribute('aria-label', muted ? '소리 켜기' : '소리 끄기');
+  muteBtn.setAttribute('aria-pressed', muted ? 'true' : 'false');
+  muteBtn.classList.toggle('is-muted', muted);
+}
+function ensureMuteButton() {
+  if (muteBtn) return;
+  muteBtn = document.createElement('button');
+  muteBtn.id = 'mute-toggle';
+  muteBtn.type = 'button';
+  muteBtn.className = 'mute-toggle';
+  muteBtn.addEventListener('click', () => {
+    const muted = sound.toggleMuted();
+    updateMuteButton();
+    if (!muted) {
+      sound.unlockAudio();
+      sound.playTick();
+    }
+    showToast(muted ? '소리 꺼짐 🔇' : '소리 켜짐 🔊');
+  });
+  document.body.appendChild(muteBtn);
+  updateMuteButton();
+}
+// 첫 사용자 인터랙션에서 AudioContext 잠금 해제 (자동재생 정책 대응)
+['pointerdown', 'touchstart', 'keydown'].forEach((ev) => {
+  window.addEventListener(ev, () => sound.unlockAudio(), { passive: true });
+});
 
 /* ───────────────────────── 지뢰계 장식 조각 ───────────────────────── */
 const useIcon = (name, cls = '') =>
@@ -48,6 +97,15 @@ function statusBarHtml() {
 
 function bowHtml(cls = '') {
   return `<div class="paper-ribbon ${cls}" aria-hidden="true"><svg viewBox="0 0 120 98" focusable="false"><use href="#i-bow"></use></svg></div>`;
+}
+
+function printerSlotHtml() {
+  return `
+    <div class="printer-slot" aria-hidden="true">
+      <span class="slot-led"></span>
+      <span class="slot-label mono">THERMAL 58mm · PRINTING</span>
+      <span class="slot-led slot-led-2"></span>
+    </div>`;
 }
 
 /* ───────────────────────── 토스트 ───────────────────────── */
@@ -76,20 +134,66 @@ function currentVm() {
 }
 
 function friendVm() {
-  const f = state.friend;
-  const result = {
-    score: f.score,
-    gradeIdx: f.gradeIdx,
-    grade: f.grade,
-    metrics: f.metrics,
-    top: f.top,
-    tip: f.tip,
-    prescription: f.prescription,
-  };
-  return buildReceiptViewModel(result, { nick: f.nick, date: f.date ? f.date.full : '' });
+  return buildReceiptViewModel(state.friend, {
+    nick: state.friend.nick,
+    date: state.friend.date ? state.friend.date.full : '',
+  });
+}
+
+function currentDuoVm() {
+  const duo = computeDuo(
+    {
+      nick: state.nick,
+      score: state.result.score,
+      grade: state.result.grade,
+      metrics: state.result.metrics,
+      mode: state.result.mode,
+    },
+    {
+      nick: state.challenger.nick,
+      score: state.challenger.score,
+      grade: state.challenger.grade,
+      metrics: state.challenger.metrics,
+      mode: state.challenger.mode,
+    }
+  );
+  return buildDuoViewModel(duo, { date: state.meta.date.full });
+}
+
+function buildMyShareUrl() {
+  const base = `${window.location.origin}${window.location.pathname}`;
+  return buildShareUrl(base, {
+    nick: state.nick,
+    score: state.result.score,
+    gradeIdx: state.result.gradeIdx,
+    metrics: state.result.metrics,
+    top: state.result.top,
+    date: state.meta.date,
+    mode: state.result.mode,
+  });
 }
 
 /* ───────────────────────── 조각 HTML ───────────────────────── */
+function modePickerHtml() {
+  const cur = modeInfo(state.mode);
+  return `
+    <div class="mode-picker" role="group" aria-label="관계 모드 선택">
+      <div class="mode-picker-head">
+        <span class="field-label">지금 우리 관계는? <em>모드 선택</em></span>
+        <span class="field-count mono">MODE</span>
+      </div>
+      <div class="mode-grid">
+        ${MODES.map(
+          (m) => `
+          <button type="button" class="mode-btn ${state.mode === m.key ? 'is-active' : ''}" data-mode="${m.key}" aria-pressed="${state.mode === m.key}">
+            <span class="mode-emoji" aria-hidden="true">${m.emoji}</span><span>${esc(m.label)}</span>
+          </button>`
+        ).join('')}
+      </div>
+      <p class="mode-hint" id="mode-hint">${esc(cur.desc)}</p>
+    </div>`;
+}
+
 function sampleHtml() {
   return `
     <div class="sample" aria-hidden="true">
@@ -105,10 +209,13 @@ function friendBannerHtml(f) {
     <div class="friend-banner" role="region" aria-label="친구 도전장">
       <div class="fb-top">
         <span class="fb-kicker mono">FRIEND CHALLENGE</span>
-        <span class="fb-pill mono">도전장 도착</span>
+        <span class="fb-pill mono">도전장 도착 · ${esc(f.modeLabel)}</span>
       </div>
       <p class="fb-text"><strong>${esc(f.nick)}</strong>님이 <strong class="fb-score">${f.score}%</strong> 멘헤라 영수증을 보냈습니다<br />— 나는 몇 %일까?</p>
-      <button class="fb-preview" id="view-shared" type="button">보낸 사람 영수증 보기 <span aria-hidden="true">→</span></button>
+      <div class="fb-actions">
+        <button class="fb-preview" id="view-shared" type="button">보낸 사람 영수증 보기 <span aria-hidden="true">→</span></button>
+        <span class="fb-mode mono">${esc(f.modeBadge)}</span>
+      </div>
     </div>`;
 }
 
@@ -133,6 +240,7 @@ function homeHtml() {
             </div>
             <p class="subtitle">카톡 답장 하나에 몇 번 흔들리는지<br>30초 만에 뽑아드립니다</p>
           </header>
+          ${modePickerHtml()}
           ${f ? '' : sampleHtml()}
           <form class="nick-form" id="nick-form" autocomplete="off">
             <div class="field-head">
@@ -151,7 +259,7 @@ function homeHtml() {
             />
             <button type="submit" class="btn btn-primary btn-start" id="start-btn">
               <span>${f ? '나도 영수증 뽑기 시작' : '영수증 뽑기 시작'} <span class="arrow">→</span></span>
-              <span class="btn-sub">10문항 · 약 30초 · 무료</span>
+              <span class="btn-sub">10문항 · 약 30초 · 무료${f ? ' · 쌍방 케미까지' : ''}</span>
             </button>
           </form>
           <div class="home-meta"><span>로그인 없음</span><span>·</span><span>서버 전송 없음</span><span>·</span><span>결과 즉시 생성</span></div>
@@ -163,15 +271,17 @@ function homeHtml() {
 }
 
 function quizHtml() {
-  const q = QUESTIONS[state.qIndex];
+  const rawQ = QUESTIONS[state.qIndex];
+  const q = questionFor(rawQ, state.mode);
   const letters = ['A', 'B', 'C', 'D'];
   const segs = QUESTIONS.map((_, i) => {
     const cls = i < state.qIndex ? 'done' : i === state.qIndex ? 'now' : '';
     return `<span class="seg ${cls}"></span>`;
   }).join('');
   const chosen = state.answers[state.qIndex];
+  const cur = modeInfo(state.mode);
   return `
-    <div class="stage quiz-stage">
+    <div class="stage quiz-stage" data-mode="${state.mode}">
       <div class="topline">※ ${esc(DISCLAIMER)}</div>
       <div class="paper-wrap">
         <article class="paper quiz-paper">
@@ -181,6 +291,14 @@ function quizHtml() {
             <button type="button" class="back-btn" id="back-btn" ${state.qIndex === 0 ? 'disabled' : ''}>← 이전</button>
             <div class="quiz-count mono"><b>${String(state.qIndex + 1).padStart(2, '0')}</b> / ${TOTAL}</div>
           </div>
+          <div class="quiz-modes" role="group" aria-label="관계 모드 변경">
+            ${MODES.map(
+              (m) => `
+              <button type="button" class="quiz-mode-chip ${state.mode === m.key ? 'is-active' : ''}" data-mode="${m.key}" aria-pressed="${state.mode === m.key}">
+                <span aria-hidden="true">${m.emoji}</span> ${esc(m.short)}
+              </button>`
+            ).join('')}
+          </div>
           <div class="progress" role="progressbar" aria-valuemin="1" aria-valuemax="${TOTAL}" aria-valuenow="${state.qIndex + 1}" aria-label="진행 상황">
             ${segs}
           </div>
@@ -188,6 +306,7 @@ function quizHtml() {
             <div class="q-meta">
               <span class="q-no mono">Q.${String(q.id).padStart(2, '0')}</span>
               <span class="q-tag">${esc(q.tag)}</span>
+              <span class="q-mode mono" id="quiz-mode-badge">${esc(cur.badge)}</span>
             </div>
             <h2 class="q-title">${esc(q.title)}</h2>
             <p class="q-hint">가장 솔직한 답을 골라줘 <span class="dim">(정답 없음)</span></p>
@@ -211,22 +330,28 @@ function quizHtml() {
     </div>`;
 }
 
-function receiptHtml({ vm, dateFull, shared = false }) {
+function receiptHtml({ vm, dateFull, shared = false, fresh = false }) {
   const grade = vm.grade;
   const isEmergency = vm.score >= 81;
+  const mInfo = modeInfo(vm.mode);
   const gradeBadge = isEmergency
-    ? `<div class="est-stamp" aria-hidden="true"><span class="est-top">LV.4 · 새벽 3시</span><strong>응급 진정 필요</strong><span class="est-sub">EMERGENCY · 밈 테스트</span></div>`
-    : `<div class="grade-sticker" aria-hidden="true"><b>${esc(grade.level)}</b> · ${esc(grade.stamp)}</div>`;
+    ? `<div class="est-stamp ${fresh ? 'slam' : ''}" aria-hidden="true"><span class="est-top">LV.4 · 새벽 3시</span><strong>응급 진정 필요</strong><span class="est-sub">EMERGENCY · 밈 테스트</span></div>`
+    : `<div class="grade-sticker ${fresh ? 'pop' : ''}" aria-hidden="true"><b>${esc(grade.level)}</b> · ${esc(grade.stamp)}</div>`;
   const bars = barcodeBars(`${vm.no}-${vm.score}`, 46)
     .map((b) => `<i style="width:${(b.w * 1.55).toFixed(1)}px;margin-right:${(b.gap * 1.4).toFixed(1)}px"></i>`)
     .join('');
+  const traits = vm.traits || [];
   return `
-    <div class="paper-wrap">
+    <div class="paper-wrap ${fresh ? 'print-fresh' : ''}">
+      ${printerSlotHtml()}
       <article class="paper receipt" aria-label="연락 멘헤라 영수증">
         ${bowHtml('ribbon-receipt')}
         <span class="paper-sparkle sparkle-r" aria-hidden="true">${useIcon('sparkle')}</span>
         ${statusBarHtml()}
-        ${shared ? '<div class="shared-ribbon-wrap"><span class="shared-ribbon mono">FRIEND RECEIPT · 공유받은 영수증</span></div>' : ''}
+        <div class="r-badge-row">
+          <span class="mode-badge mono" data-mode="${esc(vm.mode)}">${esc(vm.modeBadge || mInfo.badge)}</span>
+          ${shared ? '<span class="shared-ribbon mono">FRIEND RECEIPT · 공유받은 영수증</span>' : '<span class="mode-name mono">' + esc(mInfo.label) + '</span>'}
+        </div>
         <header class="r-head">
           <div class="kicker">MENHERA RECEIPT · 2026</div>
           <h1 class="r-title">연락 멘헤라 영수증</h1>
@@ -250,7 +375,7 @@ function receiptHtml({ vm, dateFull, shared = false }) {
           <div class="score-num">${vm.score}<span>%</span></div>
           <div class="stamp r-stamp" aria-hidden="true">밈 테스트<br>진단 아님</div>
           <div class="grade-line"><span class="grade-level">${esc(grade.level)}</span> · ${esc(grade.name)}</div>
-          <div class="grade-tag">${esc(grade.tagline)}</div>
+          <div class="grade-tag">${esc(vm.tagline || grade.tagline)}</div>
           ${gradeBadge}
         </section>
         <hr class="dash" />
@@ -270,10 +395,20 @@ function receiptHtml({ vm, dateFull, shared = false }) {
         </section>
         <hr class="dash" />
         <section class="rx" aria-label="응급 진정 처방 3줄">
-          <div class="rx-head"><h2>응급 진정 처방 3줄</h2><span class="dim">지금 바로 해보기</span></div>
+          <div class="rx-head"><h2>${esc(mInfo.short)} 맞춤 응급 진정 처방 3줄</h2><span class="dim">지금 바로 해보기</span></div>
           <ol>
             ${vm.prescription.map((line, i) => `<li><span class="rx-num mono">0${i + 1}</span><span>${esc(line)}</span></li>`).join('')}
           </ol>
+        </section>
+        <hr class="dash" />
+        <section class="meme" aria-label="밈 별명과 카톡 특징">
+          <div class="tp-head"><span class="tp-badge mono">MEME ID</span><span class="tp-label">이 사람 밈 별명</span></div>
+          <div class="meme-name">${esc(vm.meme)}</div>
+          <p class="meme-roast">${esc(vm.roast)}</p>
+          <div class="meme-traits-head">이 사람 카톡 특징 3줄</div>
+          <ul class="meme-traits">
+            ${traits.map((t, i) => `<li><span class="meme-k mono">0${i + 1}</span><span>${esc(t)}</span></li>`).join('')}
+          </ul>
         </section>
         <hr class="dash" />
         <div class="pix-row" aria-hidden="true">
@@ -298,31 +433,190 @@ function receiptHtml({ vm, dateFull, shared = false }) {
     </div>`;
 }
 
+function tabsHtml(tab) {
+  return `
+    <div class="result-tabs" role="tablist" aria-label="영수증 선택">
+      <button type="button" role="tab" class="rtab ${tab === 'personal' ? 'is-active' : ''}" id="tab-personal" aria-selected="${tab === 'personal'}" data-tab="personal">내 영수증</button>
+      <button type="button" role="tab" class="rtab ${tab === 'duo' ? 'is-active' : ''}" id="tab-duo" aria-selected="${tab === 'duo'}" data-tab="duo">💞 쌍방 케미 영수증</button>
+    </div>`;
+}
+
+function duoTeaserCardHtml() {
+  const c = state.challenger;
+  return `
+    <button type="button" class="duo-teaser" id="open-duo-tab" aria-label="쌍방 케미 영수증 보기">
+      <span class="dt-kicker mono">💞 DUO CHEMISTRY READY</span>
+      <span class="dt-title">${esc(c.nick)}님과의 쌍방 케미 영수증 도착!</span>
+      <span class="dt-desc">${esc(c.nick)} ${c.score}% × 나 ${state.result.score}% · 케미 등급 확인하고 1080×1920 스토리 PNG 저장하기 →</span>
+    </button>`;
+}
+
+function couponHtml() {
+  return `
+    <button type="button" class="coupon" id="open-upsell" aria-haspopup="dialog">
+      <div class="coupon-top">
+        <span class="coupon-kicker mono">NEXT RECEIPT · COMING SOON</span>
+        <span class="coupon-price">990원</span>
+      </div>
+      <div class="coupon-title">커플 쌍방 멘헤라 궁합 리포트</div>
+      <div class="coupon-desc">쌍방 지수 비교 · 서로의 발작 버튼 · 화해 주파수 궁합</div>
+      <div class="coupon-cta">990원 · 출시 알림 받기 →</div>
+    </button>`;
+}
+
+function personalResultHtml(vm, fresh) {
+  const hasDuo = !!state.challenger;
+  const storyCopy = buildStoryCopy({
+    nick: vm.nick,
+    score: vm.score,
+    grade: vm.grade,
+    mode: vm.mode,
+    tagline: vm.tagline,
+    meme: vm.meme,
+    roast: vm.roast,
+    url: buildMyShareUrl(),
+  });
+  return `
+    ${receiptHtml({ vm, dateFull: state.meta.date.full, fresh })}
+    ${hasDuo ? duoTeaserCardHtml() : ''}
+    <section class="actions" aria-label="영수증 저장 및 공유">
+      <div class="actions-cap mono">SAVE · SHARE · RETRY</div>
+      <button type="button" class="btn btn-save" id="save-png">
+        <span>영수증 이미지 저장 (PNG)</span>
+        <span class="btn-sub">1080×1920 · 인스타 스토리용</span>
+      </button>
+      <button type="button" class="btn btn-outline" id="copy-link">
+        <span>내 닉네임 넣고 친구/연인 도전장 만들기</span>
+        <span class="btn-sub">쌍방 케미 링크 복사 · 닉네임 비워도 OK</span>
+      </button>
+      <button type="button" class="btn btn-text" id="retry-btn">다시 뽑기 ↺</button>
+    </section>
+    <section class="share-copy" aria-label="인스타 스토리·스레드 복붙 멘트">
+      <div class="sc-head">
+        <span class="sc-kicker mono">STORY / THREADS COPY</span>
+        <span class="sc-title">인스타 스토리·스레드 복붙 멘트</span>
+      </div>
+      <pre class="sc-text" id="story-copy-text">${esc(storyCopy)}</pre>
+      <button type="button" class="btn btn-outline btn-copy-story" id="copy-story">멘트 복사</button>
+    </section>
+    ${couponHtml()}
+    <p class="under-note">영수증을 인스타 스토리에 올리고 친구에게 도전장을 던져보세요 · 아래 궁합 리포트는 출시 알림용 미리보기예요</p>`;
+}
+
+function duoCardHtml(fresh = false) {
+  const dvm = currentDuoVm();
+  const chem = dvm.chemistry;
+  const bars = barcodeBars(`${dvm.no}-${dvm.a.score}${dvm.b.score}`, 46)
+    .map((b) => `<i style="width:${(b.w * 1.55).toFixed(1)}px;margin-right:${(b.gap * 1.4).toFixed(1)}px"></i>`)
+    .join('');
+  return `
+    <div class="paper-wrap ${fresh ? 'print-fresh' : ''}">
+      ${printerSlotHtml()}
+      <article class="paper receipt duo-receipt" id="duo-card" aria-label="쌍방 케미 영수증">
+        ${bowHtml('ribbon-receipt')}
+        <span class="paper-sparkle sparkle-r" aria-hidden="true">${useIcon('sparkle')}</span>
+        ${statusBarHtml()}
+        <div class="r-badge-row">
+          <span class="mode-badge mono" data-mode="duo">MODE: ${esc(dvm.modeCombo.label)}</span>
+          <span class="shared-ribbon mono">DUO RECEIPT · 쌍방 케미</span>
+        </div>
+        <header class="r-head">
+          <div class="kicker">DUO CHEMISTRY RECEIPT · 2026</div>
+          <h1 class="r-title">쌍방 케미 영수증</h1>
+          <p class="r-sub">우리는 서로를 몇 % 흔드는 사이일까 · 재미로 보는 밈 테스트</p>
+        </header>
+        <hr class="dash" />
+        <section class="duo-vs" aria-label="두 사람 점수 비교">
+          <div class="duo-side duo-me">
+            <span class="duo-mode mono">${esc(dvm.a.modeBadge)}</span>
+            <div class="duo-who">나 · ${esc(dvm.a.nick)}</div>
+            <div class="duo-score">${dvm.a.score}<span>%</span></div>
+            <div class="duo-grade">${esc(dvm.a.grade.level)} ${esc(dvm.a.grade.name)}</div>
+          </div>
+          <div class="duo-vs-mark" aria-hidden="true">
+            <span class="dvm-heart">${useIcon('heart')}</span>
+            <b class="mono">VS</b>
+          </div>
+          <div class="duo-side duo-them">
+            <span class="duo-mode mono">${esc(dvm.b.modeBadge)}</span>
+            <div class="duo-who">상대 · ${esc(dvm.b.nick)}</div>
+            <div class="duo-score">${dvm.b.score}<span>%</span></div>
+            <div class="duo-grade">${esc(dvm.b.grade.level)} ${esc(dvm.b.grade.name)}</div>
+          </div>
+        </section>
+        <div class="duo-diff">점수 차이 <b>${dvm.diff}%p</b> · 평균 <b>${dvm.avg}%</b></div>
+        <hr class="dash" />
+        <section class="duo-chem" aria-label="쌍방 케미 등급">
+          <div class="tp-head"><span class="tp-badge mono">CHEMISTRY</span><span class="tp-label">쌍방 케미 등급</span></div>
+          <div class="chem-name">${esc(chem.name)}</div>
+          <div class="chem-tag">${esc(chem.tag)}</div>
+          <p class="chem-desc">${esc(chem.desc)}</p>
+          <div class="chem-combo"><span class="cc-label mono">모드 조합</span> <b>${esc(dvm.modeCombo.label)}</b> — ${esc(dvm.modeCombo.note)}</div>
+        </section>
+        <hr class="dash" />
+        <section class="duo-metrics" aria-label="5개 지표 1:1 비교">
+          <div class="items-head">
+            <span>5개 지표 1:1 비교</span>
+            <span class="dim duo-legend"><i class="lg lg-me"></i>나 ${esc(dvm.a.nick)} · <i class="lg lg-them"></i>상대 ${esc(dvm.b.nick)}</span>
+          </div>
+          <ul>
+            ${dvm.metrics
+              .map(
+                (m) => `
+              <li class="duo-metric">
+                <div class="dm-top">
+                  <span class="dm-name">${esc(m.name)}</span>
+                  <span class="dm-vals"><b class="dm-me">나 ${m.mine}%</b> · <b class="dm-them">상대 ${m.theirs}%</b></span>
+                </div>
+                <div class="dm-bar dm-bar-me"><span style="width:${Math.max(4, m.mine)}%"></span></div>
+                <div class="dm-bar dm-bar-them"><span style="width:${Math.max(4, m.theirs)}%"></span></div>
+              </li>`
+              )
+              .join('')}
+          </ul>
+        </section>
+        <hr class="dash" />
+        <section class="rx duo-rx" aria-label="한 줄 처방전">
+          <div class="rx-head"><h2>한 줄 처방전</h2><span class="dim">지금 바로 해보기</span></div>
+          <p class="duo-rx-line">${esc(dvm.line)}</p>
+        </section>
+        <hr class="dash" />
+        <div class="pix-row" aria-hidden="true">
+          <span class="pix">DUO MODE</span>
+          <span class="pix pix-hot">NO REPLY…</span>
+          <span class="pix">AM 03:17</span>
+          <span class="pix">BAT 3%</span>
+        </div>
+        <div class="barcode" aria-hidden="true">${bars}</div>
+        <div class="barcode-num mono">${esc(dvm.no.replace('#', ''))}-${dvm.diff}</div>
+        <div class="check-band check-foot" aria-hidden="true"></div>
+        <footer class="r-foot">
+          <p>재미로 보는 연애·연락 성향 밈 테스트입니다</p>
+          <p class="dim">(의학적 진단 아님) · 쌍방 케미는 재미로만 봐주세요 ㅎ</p>
+        </footer>
+      </article>
+    </div>
+    <section class="actions" aria-label="쌍방 케미 저장 및 공유">
+      <div class="actions-cap mono">DUO STORY · SAVE · SHARE</div>
+      <button type="button" class="btn btn-save" id="save-duo-png">
+        <span>쌍방 케미 스토리 저장 (PNG)</span>
+        <span class="btn-sub">1080×1920 · 인스타 스토리 바로 업로드</span>
+      </button>
+      <button type="button" class="btn btn-outline" id="copy-duo-link">내 도전장 링크 복사</button>
+      <button type="button" class="btn btn-text" id="tab-back-personal">← 내 영수증 보기</button>
+    </section>
+    <p class="under-note">${esc(dvm.a.nick)} × ${esc(dvm.b.nick)} · 점수 차이 ${dvm.diff}%p · ${esc(chem.name)}</p>`;
+}
+
 function resultHtml() {
   const vm = currentVm();
+  const hasDuo = !!state.challenger;
+  const tab = hasDuo ? state.tab : 'personal';
   return `
-    <div class="stage result-stage">
+    <div class="stage result-stage ${state.fresh ? 'is-fresh' : ''}" data-mode="${esc(vm.mode)}">
       <div class="topline">※ ${esc(DISCLAIMER)}</div>
-      ${receiptHtml({ vm, dateFull: state.meta.date.full })}
-      <section class="actions" aria-label="영수증 저장 및 공유">
-        <div class="actions-cap mono">SAVE · SHARE · RETRY</div>
-        <button type="button" class="btn btn-save" id="save-png">
-          <span>영수증 이미지 저장 (PNG)</span>
-          <span class="btn-sub">1080×1920 · 인스타 스토리용</span>
-        </button>
-        <button type="button" class="btn btn-outline" id="copy-link">링크 복사 (친구 도전장)</button>
-        <button type="button" class="btn btn-text" id="retry-btn">다시 뽑기 ↺</button>
-      </section>
-      <button type="button" class="coupon" id="open-upsell" aria-haspopup="dialog">
-        <div class="coupon-top">
-          <span class="coupon-kicker mono">NEXT RECEIPT · COMING SOON</span>
-          <span class="coupon-price">990원</span>
-        </div>
-        <div class="coupon-title">커플 쌍방 멘헤라 궁합 리포트</div>
-        <div class="coupon-desc">쌍방 지수 비교 · 서로의 발작 버튼 · 화해 주파수 궁합</div>
-        <div class="coupon-cta">990원 · 출시 알림 받기 →</div>
-      </button>
-      <p class="under-note">영수증을 인스타 스토리에 올리고 친구에게 도전장을 던져보세요 · 아래 궁합 리포트는 출시 알림용 미리보기예요</p>
+      ${hasDuo ? tabsHtml(tab) : ''}
+      ${tab === 'duo' ? duoCardHtml(state.fresh) : personalResultHtml(vm, state.fresh)}
     </div>`;
 }
 
@@ -337,11 +631,11 @@ function sharedHtml() {
         <div class="actions-cap mono">CHALLENGE ACCEPTED?</div>
         <button type="button" class="btn btn-primary" id="accept-challenge">
           <span>나도 멘헤라 영수증 뽑기 <span class="arrow">→</span></span>
-          <span class="btn-sub">10문항 · 약 30초 · 무료</span>
+          <span class="btn-sub">10문항 · 약 30초 · 무료 · 끝나면 쌍방 케미 자동 비교</span>
         </button>
         <button type="button" class="btn btn-outline" id="shared-back">← 처음으로</button>
       </section>
-      <p class="under-note">${esc(f.nick)}님의 도전장을 받았어요. 나는 몇 %인지 뽑아보고 맞짱 떠보세요.</p>
+      <p class="under-note">${esc(f.nick)}님의 도전장을 받았어요. 나는 몇 %인지 뽑아보고 쌍방 케미까지 확인해 보세요.</p>
     </div>`;
 }
 
@@ -356,6 +650,7 @@ function render() {
   } else if (state.screen === 'result') {
     app.innerHTML = resultHtml();
     bindResult();
+    state.fresh = false;
   } else if (state.screen === 'shared') {
     app.innerHTML = sharedHtml();
     bindShared();
@@ -365,7 +660,8 @@ function render() {
 
 function startQuiz() {
   if (state.friend) {
-    // 친구 링크로 들어온 사람이 자기 테스트를 시작하면 내 결과 링크 기준으로 URL 정리
+    // 도전장으로 들어온 사람의 상대 정보는 쌍방 케미를 위해 보관하고, 주소창의 공유 파라미터만 정리
+    state.challenger = state.friend;
     try {
       window.history.replaceState(null, '', window.location.pathname);
     } catch {
@@ -377,20 +673,24 @@ function startQuiz() {
   state.qIndex = 0;
   state.result = null;
   state.meta = null;
+  state.tab = 'personal';
   state.screen = 'quiz';
   render();
 }
 
 function finishQuiz() {
-  state.result = computeResult(state.answers);
+  state.result = computeResult(state.answers, state.mode);
   state.meta = {
     nick: displayNick(state.nick),
     date: formatDate(new Date()),
   };
   state.screen = 'result';
+  state.tab = 'personal';
+  state.fresh = true;
   render();
-  // 미리 폰트/캔버스 워밍업
   ensureCanvasFonts();
+  // 감열지 출력음(지이이잉) → 도장 쿵! + 진동
+  sound.playResultSequence({ staggerMs: 980 });
 }
 
 function bindHome() {
@@ -404,7 +704,24 @@ function bindHome() {
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     state.nick = sanitizeNick(input.value);
+    sound.unlockAudio();
     startQuiz();
+  });
+  const hint = document.getElementById('mode-hint');
+  app.querySelectorAll('.mode-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = modeInfo(btn.dataset.mode).key;
+      if (state.mode === next) return;
+      state.mode = next;
+      app.querySelectorAll('.mode-btn').forEach((b) => {
+        const on = b.dataset.mode === state.mode;
+        b.classList.toggle('is-active', on);
+        b.setAttribute('aria-pressed', String(on));
+      });
+      if (hint) hint.textContent = modeInfo(state.mode).desc;
+      sound.unlockAudio();
+      sound.playTickFeedback();
+    });
   });
   const viewShared = document.getElementById('view-shared');
   if (viewShared) {
@@ -422,10 +739,23 @@ function bindQuiz() {
     state.qIndex -= 1;
     render();
   });
+  app.querySelectorAll('.quiz-mode-chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      if (state.busy) return;
+      const next = modeInfo(chip.dataset.mode).key;
+      if (state.mode === next) return;
+      state.mode = next;
+      sound.unlockAudio();
+      sound.playTickFeedback();
+      render();
+    });
+  });
   app.querySelectorAll('.opt').forEach((btn) => {
     btn.addEventListener('click', () => {
       if (state.busy) return;
       state.busy = true;
+      sound.unlockAudio();
+      sound.playTickFeedback();
       const idx = Number(btn.dataset.opt);
       btn.classList.add('selected');
       btn.setAttribute('aria-pressed', 'true');
@@ -474,6 +804,18 @@ async function copyText(text) {
   }
 }
 
+function triggerDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.rel = 'noopener';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 8000);
+}
+
 async function handleSave() {
   if (state.saving) return;
   state.saving = true;
@@ -484,17 +826,34 @@ async function handleSave() {
   try {
     const vm = currentVm();
     const blob = await storyBlob(vm);
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
     const safeNick = (vm.nick || 'anon').replace(/[\\/:*?"<>|\s]/g, '_');
-    a.href = url;
-    a.download = `menhera-receipt-${safeNick}-${vm.score}.png`;
-    a.rel = 'noopener';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 8000);
+    triggerDownload(blob, `menhera-receipt-${safeNick}-${vm.score}.png`);
     showToast('영수증 PNG 저장 완료! (1080×1920)');
+  } catch (err) {
+    console.error(err);
+    showToast('이미지 생성에 실패했어요. 잠시 후 다시 시도해 주세요.');
+  } finally {
+    state.saving = false;
+    if (document.body.contains(btn)) {
+      btn.disabled = false;
+      btn.innerHTML = original;
+    }
+  }
+}
+
+async function handleSaveDuo() {
+  if (state.saving) return;
+  state.saving = true;
+  const btn = document.getElementById('save-duo-png');
+  const original = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = '쌍방 케미 영수증 굽는 중…';
+  try {
+    const dvm = currentDuoVm();
+    const blob = await duoStoryBlob(dvm);
+    const safeNick = (dvm.a.nick || 'anon').replace(/[\\/:*?"<>|\s]/g, '_');
+    triggerDownload(blob, `menhera-duo-${safeNick}-${dvm.a.score}-vs-${dvm.b.score}.png`);
+    showToast('쌍방 케미 스토리 PNG 저장 완료! (1080×1920)');
   } catch (err) {
     console.error(err);
     showToast('이미지 생성에 실패했어요. 잠시 후 다시 시도해 주세요.');
@@ -509,27 +868,61 @@ async function handleSave() {
 
 async function handleCopy() {
   if (!state.result) return;
-  const base = `${window.location.origin}${window.location.pathname}`;
-  const url = buildShareUrl(base, {
-    nick: state.nick,
-    score: state.result.score,
-    gradeIdx: state.result.gradeIdx,
-    metrics: state.result.metrics,
-    top: state.result.top,
-    date: state.meta.date,
-  });
+  const url = buildMyShareUrl();
   const ok = await copyText(url);
   showToast(ok ? '도전장 링크 복사 완료! 친구한테 던져보세요' : '링크 복사에 실패했어요. 주소창의 링크를 복사해 주세요');
 }
 
+async function handleCopyStory() {
+  if (!state.result) return;
+  const vm = currentVm();
+  const pre = document.getElementById('story-copy-text');
+  const text = pre ? pre.textContent : buildStoryCopy({
+    nick: vm.nick,
+    score: vm.score,
+    grade: vm.grade,
+    mode: vm.mode,
+    tagline: vm.tagline,
+    meme: vm.meme,
+    roast: vm.roast,
+    url: buildMyShareUrl(),
+  });
+  const ok = await copyText(text);
+  showToast(ok ? '스토리 멘트 복사 완료! 인스타에 붙여넣어 보세요' : '멘트 복사에 실패했어요. 위 글을 길게 눌러 복사해 주세요');
+}
+
+function switchTab(tab) {
+  if (state.tab === tab) return;
+  state.tab = tab;
+  state.fresh = false;
+  sound.playTick();
+  render();
+}
+
 function bindResult() {
+  const hasDuo = !!state.challenger;
+  if (hasDuo) {
+    document.getElementById('tab-personal').addEventListener('click', () => switchTab('personal'));
+    document.getElementById('tab-duo').addEventListener('click', () => switchTab('duo'));
+    const openDuo = document.getElementById('open-duo-tab');
+    if (openDuo) openDuo.addEventListener('click', () => switchTab('duo'));
+  }
+  if (state.tab === 'duo') {
+    document.getElementById('save-duo-png').addEventListener('click', handleSaveDuo);
+    document.getElementById('copy-duo-link').addEventListener('click', handleCopy);
+    document.getElementById('tab-back-personal').addEventListener('click', () => switchTab('personal'));
+    return;
+  }
   document.getElementById('save-png').addEventListener('click', handleSave);
   document.getElementById('copy-link').addEventListener('click', handleCopy);
+  const copyStory = document.getElementById('copy-story');
+  if (copyStory) copyStory.addEventListener('click', handleCopyStory);
   document.getElementById('retry-btn').addEventListener('click', () => {
     state.answers = Array(TOTAL).fill(null);
     state.qIndex = 0;
     state.result = null;
     state.meta = null;
+    state.tab = 'personal';
     state.screen = 'quiz';
     render();
   });
@@ -537,7 +930,10 @@ function bindResult() {
 }
 
 function bindShared() {
-  document.getElementById('accept-challenge').addEventListener('click', startQuiz);
+  document.getElementById('accept-challenge').addEventListener('click', () => {
+    sound.unlockAudio();
+    startQuiz();
+  });
   document.getElementById('shared-back').addEventListener('click', () => {
     state.screen = 'home';
     render();
@@ -614,4 +1010,5 @@ function openUpsell() {
 }
 
 /* ───────────────────────── 시작 ───────────────────────── */
+ensureMuteButton();
 render();

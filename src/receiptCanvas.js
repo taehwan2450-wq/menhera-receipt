@@ -1,6 +1,6 @@
 // 인스타 스토리용 1080×1920 영수증 PNG 생성 (HTML5 Canvas, 100% 클라이언트)
 // 지뢰계 × 새벽 3시 카톡 × 핑크·블랙 감열지 영수증
-import { METRICS, barcodeBars, displayNick, receiptNo } from './data.js';
+import { METRICS, barcodeBars, displayNick, receiptNo, normalizeMode, modeInfo } from './data.js';
 
 const C = {
   bg0: '#140A10',
@@ -564,19 +564,63 @@ function drawBarcode(ctx, seed, x, y, w, h) {
   }
 }
 
+function drawModePill(ctx, cx, cy, text) {
+  ctx.save();
+  ctx.font = font(700, 18, MONO);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const w = Math.max(118, ctx.measureText(text).width + 32);
+  const h = 30;
+  roundRect(ctx, cx - w / 2, cy - h / 2, w, h, h / 2);
+  ctx.fillStyle = C.ink;
+  ctx.fill();
+  ctx.strokeStyle = C.hot;
+  ctx.lineWidth = 2.4;
+  ctx.stroke();
+  ctx.fillStyle = C.hot2;
+  ctx.fillText(text, cx, cy + 1);
+  ctx.textBaseline = 'alphabetic';
+  ctx.restore();
+}
+
 /* ─────────── ViewModel · 폰트 ─────────── */
 export function buildReceiptViewModel(result, meta = {}) {
   const nick = displayNick(meta.nick);
   const date = meta.date || '';
+  const mode = normalizeMode(result.mode || meta.mode);
+  const mInfo = modeInfo(mode);
+  const grade = result.grade;
+  const md = grade.modes?.[mode] || {};
   const no = receiptNo(`${nick}|${result.score}|${result.metrics.join('-')}|${result.gradeIdx}`);
   return {
     nick,
     score: result.score,
-    grade: result.grade,
+    grade,
+    gradeIdx: result.gradeIdx ?? grade.idx,
+    mode,
+    modeLabel: mInfo.short,
+    modeBadge: mInfo.badge,
+    modeName: mInfo.label,
+    tagline: result.tagline || md.tagline || grade.tagline,
     metrics: result.metrics,
     top: result.top,
     tip: result.tip,
-    prescription: result.prescription,
+    prescription: result.prescription || md.prescription || grade.처방,
+    meme: result.meme || grade.meme || '',
+    roast: result.roast || grade.roast || '',
+    traits: result.traits || grade.traits || [],
+    no,
+    dateText: date ? date.replace('-', '.').replace('-', '.') : '',
+    timeText: meta.time || '',
+  };
+}
+
+/* ─────────── 쌍방 케미 ViewModel ─────────── */
+export function buildDuoViewModel(duo, meta = {}) {
+  const date = meta.date || '';
+  const no = receiptNo(`DUO|${duo.a.nick}|${duo.a.score}|${duo.b.nick}|${duo.b.score}|${duo.chemistry.id}`);
+  return {
+    ...duo,
     no,
     dateText: date ? date.replace('-', '.').replace('-', '.') : '',
     timeText: meta.time || '',
@@ -642,23 +686,24 @@ export function drawStoryCanvas(canvas, vm) {
   const checkH = 12;
   let y = bodyTop + statusH + checkH; // 140
 
-  const kickerY = (y += 42);
-  const titleY = (y += 64);
-  const subY = (y += 36);
-  const dash1 = (y += 26);
-  const meta1Y = (y += 36);
-  const meta2Y = (y += 36);
-  const dash2 = (y += 26);
-  const scoreLabelY = (y += 40);
-  const scoreNumY = (y += 152);
-  const gradeY = (y += 48);
-  const tagY = (y += 36);
+  const kickerY = (y += 38);
+  const titleY = (y += 62);
+  const subY = (y += 34);
+  const dash1 = (y += 24);
+  const meta1Y = (y += 34);
+  const meta2Y = (y += 34);
+  const dash2 = (y += 24);
+  const scoreLabelY = (y += 38);
+  const scoreNumY = (y += 142);
+  const gradeY = (y += 50);
+  const tagY = (y += 34);
+  const memeY = (y += 34);
   const badgeH = isEmergency ? 124 : 58;
-  const badgeCY = tagY + (isEmergency ? 86 : 70);
+  const badgeCY = memeY + (isEmergency ? 82 : 66);
   const dash3 = badgeCY + badgeH / 2 + (isEmergency ? 20 : 14);
   const itemsHeadY = dash3 + 34;
   const rowStart = itemsHeadY + 42;
-  const rowStep = 48;
+  const rowStep = 43;
   const lastRowY = rowStart + rowStep * (METRICS.length - 1);
   const dash4 = lastRowY + 30;
   const topBadgeY = dash4 + 18;
@@ -667,7 +712,7 @@ export function drawStoryCanvas(canvas, vm) {
   const dash5 = contextY + 28;
   const rxHeadY = dash5 + 40;
   const rxStartY = rxHeadY + 44;
-  const rxStep = 42;
+  const rxStep = 40;
   const rxLastY = rxStartY + rxStep * 2;
   const dash6 = rxLastY + 24;
   const pixTop = dash6 + 18;
@@ -729,8 +774,9 @@ export function drawStoryCanvas(canvas, vm) {
   ctx.fillStyle = C.soft;
   ctx.font = font(600, 21, MONO);
   if ('letterSpacing' in ctx) ctx.letterSpacing = '4px';
-  ctx.fillText('MENHERA RECEIPT · 2026', CX, kickerY);
+  ctx.fillText('MENHERA RECEIPT · 2026', CX - 60, kickerY);
   if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+  drawModePill(ctx, R - 96, kickerY - 10, vm.modeBadge || 'MODE: 연애');
 
   ctx.fillStyle = C.ink;
   ctx.font = font(900, 60);
@@ -804,7 +850,11 @@ export function drawStoryCanvas(canvas, vm) {
 
   ctx.fillStyle = C.soft;
   ctx.font = font(500, 24);
-  ctx.fillText(vm.grade.tagline, CX, tagY);
+  ctx.fillText(vm.tagline || vm.grade.tagline, CX, tagY);
+
+  ctx.fillStyle = C.hotInk;
+  ctx.font = font(900, 26);
+  ctx.fillText(`밈 별명 · ${vm.meme || vm.grade.meme || ''}`, CX, memeY);
 
   if (isEmergency) drawEmergencyStamp(ctx, CX, badgeCY);
   else drawGradeSticker(ctx, CX, badgeCY, `${vm.grade.level} · ${vm.grade.stamp || '밈'}`);
@@ -941,13 +991,14 @@ export function drawStoryCanvas(canvas, vm) {
   drawSparkle(ctx, 70, captionY - 8, 11, C.hot2, 0.7);
   drawSparkle(ctx, W - 70, captionY - 8, 11, C.hot2, 0.7);
 
+  canvas.__layout = { bodyTop, bodyBottom, captionY };
   return canvas;
 }
 
 export async function renderStoryPng(vm) {
   const canvas = document.createElement('canvas');
   await ensureCanvasFonts(
-    `${vm.nick} ${vm.grade.name} ${vm.grade.tagline} ${vm.tip} ${vm.prescription.join(' ')} ${vm.top.panic} ${vm.top.qTitle} ${METRICS.map((m) => m.name).join(' ')}`
+    `${vm.nick} ${vm.modeBadge} ${vm.meme} ${vm.grade.name} ${vm.tagline || vm.grade.tagline} ${vm.tip} ${vm.prescription.join(' ')} ${vm.top.panic} ${vm.top.qTitle} ${METRICS.map((m) => m.name).join(' ')}`
   );
   drawStoryCanvas(canvas, vm);
   return canvas;
@@ -955,6 +1006,350 @@ export async function renderStoryPng(vm) {
 
 export async function storyBlob(vm) {
   const canvas = await renderStoryPng(vm);
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error('PNG 생성에 실패했어요'));
+    }, 'image/png');
+  });
+}
+
+/* ─────────── 쌍방 케미 스토리 캔버스 (1080×1920) ─────────── */
+function drawDuoSide(ctx, cx, top, side, roleLabel) {
+  drawModePill(ctx, cx, top + 18, side.modeBadge || `MODE: ${side.modeLabel}`);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = C.ink;
+  ctx.font = font(800, 30);
+  ctx.fillText(`${roleLabel} · ${side.nick}`, cx, top + 64, 360);
+
+  const scoreText = `${side.score}%`;
+  ctx.save();
+  ctx.font = font(900, 104);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = C.ink;
+  ctx.fillText(scoreText, cx + 5, top + 172);
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 9;
+  ctx.strokeStyle = C.ink;
+  ctx.strokeText(scoreText, cx, top + 167);
+  ctx.fillStyle = C.hot;
+  ctx.fillText(scoreText, cx, top + 167);
+  ctx.restore();
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = C.ink;
+  ctx.font = font(700, 22);
+  ctx.fillText(`${side.grade.level} ${side.grade.name}`, cx, top + 208, 360);
+}
+
+function drawDualBar(ctx, x, y, w, h, value, color) {
+  roundRect(ctx, x, y, w, h, h / 2);
+  ctx.fillStyle = '#F2C7D8';
+  ctx.fill();
+  const fw = Math.max(h, (w * Math.max(0, Math.min(100, value))) / 100);
+  roundRect(ctx, x, y, fw, h, h / 2);
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.strokeStyle = C.ink;
+  ctx.lineWidth = 2.2;
+  ctx.stroke();
+}
+
+export function drawDuoStoryCanvas(canvas, vm) {
+  const ctx = canvas.getContext('2d');
+  const W = STORY_W;
+  const H = STORY_H;
+  canvas.width = W;
+  canvas.height = H;
+
+  drawBackdrop(ctx, W, H);
+
+  drawSparkle(ctx, 42, 300, 16, C.hot2, 0.75);
+  drawSparkle(ctx, 1040, 520, 22, C.hot, 0.8);
+  drawSparkle(ctx, 40, 900, 12, C.hot3, 0.6);
+  drawSparkle(ctx, 1042, 1180, 15, C.hot2, 0.65);
+  drawSparkle(ctx, 42, 1520, 20, C.hot, 0.7);
+  drawSparkle(ctx, 1038, 1650, 12, C.hot3, 0.6);
+  drawHeart(ctx, 42, 640, 20, C.hot2, null, -0.25);
+  drawHeart(ctx, 1040, 980, 16, '#FF7BA6', null, 0.2);
+
+  const PX = 84;
+  const PW = 912;
+  const PR = PX + PW;
+  const CX = W / 2;
+  const L = 132;
+  const R = W - 132;
+  const contentW = R - L;
+
+  const chem = vm.chemistry;
+  ctx.font = font(500, 23);
+  const chemTagLines = wrapLines(ctx, chem.tag, contentW, 1);
+  ctx.font = font(400, 22);
+  const descLines = wrapLines(ctx, chem.desc, contentW, 2);
+  ctx.font = font(600, 22);
+  const comboLines = wrapLines(ctx, `${vm.modeCombo.label} — ${vm.modeCombo.note}`, contentW - 20, 2);
+  ctx.font = font(600, 25);
+  const rxLines = wrapLines(ctx, vm.line, contentW, 2);
+
+  const bodyTop = 88;
+  const statusH = 40;
+  const checkH = 12;
+  let y = bodyTop + statusH + checkH; // 140
+
+  const kickerY = (y += 38);
+  const titleY = (y += 62);
+  const subY = (y += 34);
+  const dash1 = (y += 24);
+  const vsTop = (y += 28);
+  const vsH = 292;
+  const vsBottom = vsTop + vsH;
+  const dash2 = vsBottom + 26;
+  const chemBadgeY = dash2 + 30;
+  const chemNameY = chemBadgeY + 86;
+  const chemTagY = chemNameY + 38;
+  const chemDescY = chemTagY + 36;
+  const chemDescBottom = chemDescY + (descLines.length - 1) * 30;
+  const comboY = chemDescBottom + 42;
+  const comboBottom = comboY + (comboLines.length - 1) * 30;
+  const dash3 = comboBottom + 26;
+  const metHeadY = dash3 + 32;
+  const rowStart = metHeadY + 44;
+  const rowStep = 78;
+  const lastRowY = rowStart + rowStep * (METRICS.length - 1);
+  const dash4 = lastRowY + 70;
+  const rxHeadY = dash4 + 36;
+  const rxStartY = rxHeadY + 42;
+  const rxBottom = rxStartY + (rxLines.length - 1) * 32;
+  const dash5 = rxBottom + 24;
+  const pixTop = dash5 + 18;
+  const barcodeTop = pixTop + 32 + 16;
+  const barcodeH = 56;
+  const barcodeNumY = barcodeTop + barcodeH + 26;
+  const footY1 = barcodeNumY + 34;
+  const footY2 = footY1 + 24;
+  const checkFootY = footY2 + 24;
+  const bodyBottom = Math.max(checkFootY + 10 + 26, 1760);
+
+  // 종이
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.55)';
+  ctx.shadowBlur = 46;
+  ctx.shadowOffsetY = 16;
+  ctx.fillStyle = C.paper;
+  ctx.fillRect(PX, bodyTop, PW, bodyBottom - bodyTop);
+  ctx.restore();
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(PX, bodyTop, PW, bodyBottom - bodyTop);
+  ctx.clip();
+  ctx.fillStyle = 'rgba(255,62,127,0.035)';
+  for (let gx = PX; gx < PR; gx += 44) ctx.fillRect(gx, bodyTop, 22, bodyBottom - bodyTop);
+  ctx.fillStyle = 'rgba(255,62,127,0.026)';
+  for (let gy = bodyTop; gy < bodyBottom; gy += 44) ctx.fillRect(PX, gy, PW, 22);
+  const pgrad = ctx.createLinearGradient(PX, bodyTop, PX + PW, bodyBottom);
+  pgrad.addColorStop(0, 'rgba(255,255,255,0.4)');
+  pgrad.addColorStop(0.45, 'rgba(255,242,246,0)');
+  pgrad.addColorStop(1, 'rgba(255,62,127,0.06)');
+  ctx.fillStyle = pgrad;
+  ctx.fillRect(PX, bodyTop, PW, bodyBottom - bodyTop);
+  drawPaperGrain(ctx, PX, bodyTop, PW, bodyBottom - bodyTop);
+  ctx.restore();
+
+  drawLace(ctx, PX, PR, bodyTop, -1);
+  drawLace(ctx, PX, PR, bodyBottom, 1);
+  drawGingham(ctx, PX, bodyTop + statusH, PW, checkH);
+  drawGingham(ctx, PX, checkFootY, PW, 10);
+  drawStatusBar(ctx, PX, bodyTop, PW, statusH);
+  drawBow(ctx, PR - 44, bodyTop - 34, 104, 0.16);
+  drawBrokenHeart(ctx, PX + 48, bodyTop - 38, 92, -0.2);
+
+  // 헤더
+  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = C.soft;
+  ctx.font = font(600, 21, MONO);
+  if ('letterSpacing' in ctx) ctx.letterSpacing = '4px';
+  ctx.fillText('DUO CHEMISTRY RECEIPT · 2026', CX, kickerY);
+  if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+
+  ctx.fillStyle = C.ink;
+  ctx.font = font(900, 58);
+  ctx.fillText('쌍방 케미 영수증', CX, titleY);
+
+  ctx.font = font(400, 21);
+  ctx.fillStyle = C.soft;
+  ctx.fillText('우리는 서로를 몇 % 흔드는 사이일까', CX, subY);
+
+  dashed(ctx, L, R, dash1);
+
+  // VS 박스
+  roundRect(ctx, L + 5, vsTop + 5, contentW, vsH, 16);
+  ctx.fillStyle = C.ink;
+  ctx.fill();
+  roundRect(ctx, L, vsTop, contentW, vsH, 16);
+  ctx.fillStyle = C.paper3;
+  ctx.fill();
+  ctx.strokeStyle = C.ink;
+  ctx.lineWidth = 3.2;
+  ctx.stroke();
+
+  drawDuoSide(ctx, CX - 206, vsTop + 12, vm.a, '나');
+  drawDuoSide(ctx, CX + 206, vsTop + 12, vm.b, '상대');
+
+  // 가운데 VS 원
+  ctx.beginPath();
+  ctx.arc(CX, vsTop + 136, 44, 0, Math.PI * 2);
+  ctx.fillStyle = C.ink;
+  ctx.fill();
+  ctx.strokeStyle = C.hot;
+  ctx.lineWidth = 4.5;
+  ctx.stroke();
+  drawHeart(ctx, CX, vsTop + 110, 22, C.hot, null, 0);
+  ctx.fillStyle = C.hot2;
+  ctx.font = font(900, 30, MONO);
+  ctx.textAlign = 'center';
+  ctx.fillText('VS', CX, vsTop + 154);
+
+  // 점수 차이
+  ctx.fillStyle = C.hotInk;
+  ctx.font = font(800, 24);
+  ctx.textAlign = 'center';
+  ctx.fillText(`점수 차이 ${vm.diff}%p · 평균 ${vm.avg}%`, CX, vsBottom - 26);
+
+  dashed(ctx, L, R, dash2);
+
+  // 케미 등급
+  roundRect(ctx, L, chemBadgeY, 196, 34, 17);
+  ctx.fillStyle = C.ink;
+  ctx.fill();
+  ctx.fillStyle = C.hot2;
+  ctx.font = font(700, 16, MONO);
+  ctx.textAlign = 'center';
+  ctx.fillText('CHEMISTRY TYPE', L + 98, chemBadgeY + 23);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = C.soft;
+  ctx.font = font(700, 24);
+  ctx.fillText('쌍방 케미 등급', L + 210, chemBadgeY + 25);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = C.ink;
+  ctx.font = font(900, 54);
+  ctx.fillText(chem.name, CX, chemNameY, contentW);
+
+  ctx.fillStyle = C.hotInk;
+  ctx.font = font(600, 23);
+  ctx.fillText(chemTagLines[0] || chem.tag, CX, chemTagY, contentW);
+
+  ctx.fillStyle = C.soft;
+  ctx.font = font(400, 22);
+  descLines.forEach((line, i) => {
+    ctx.fillText(line, CX, chemDescY + i * 30);
+  });
+
+  // 모드 조합
+  ctx.fillStyle = C.ink;
+  ctx.font = font(700, 22);
+  comboLines.forEach((line, i) => {
+    ctx.fillText(line, CX, comboY + i * 30);
+  });
+
+  dashed(ctx, L, R, dash3);
+
+  // 5개 지표 1:1 비교
+  ctx.textAlign = 'left';
+  ctx.fillStyle = C.soft;
+  ctx.font = font(700, 21);
+  ctx.fillText('5개 지표 1:1 비교', L, metHeadY);
+  ctx.textAlign = 'right';
+  ctx.font = font(700, 18);
+  ctx.fillStyle = C.hotInk;
+  ctx.fillText('■ 나', R - 76, metHeadY);
+  ctx.fillStyle = C.ink;
+  ctx.fillText('■ 상대', R, metHeadY);
+
+  vm.metrics.forEach((metric, i) => {
+    const ry = rowStart + i * rowStep;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = C.ink;
+    ctx.font = font(600, 26);
+    ctx.fillText(metric.name, L, ry);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = C.hotInk;
+    ctx.font = font(700, 23, MONO);
+    ctx.fillText(`나 ${metric.mine}%`, R - 200, ry);
+    ctx.fillStyle = C.ink;
+    ctx.fillText(`상대 ${metric.theirs}%`, R, ry);
+
+    drawDualBar(ctx, L, ry + 13, contentW, 12, metric.mine, C.hot);
+    drawDualBar(ctx, L, ry + 31, contentW, 12, metric.theirs, C.ink);
+  });
+
+  dashed(ctx, L, R, dash4);
+
+  // 한 줄 처방전
+  ctx.textAlign = 'left';
+  ctx.fillStyle = C.ink;
+  ctx.font = font(700, 29);
+  ctx.fillText('한 줄 처방전', L, rxHeadY);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = C.faint;
+  ctx.font = font(400, 20);
+  ctx.fillText('지금 바로 해보기', R, rxHeadY);
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = C.ink;
+  ctx.font = font(600, 25);
+  rxLines.forEach((line, i) => {
+    ctx.fillText(line, L, rxStartY + i * 32);
+  });
+
+  dashed(ctx, L, R, dash5);
+
+  drawPixRow(ctx, CX, pixTop);
+  drawBarcode(ctx, `${vm.no}-${vm.a.score}${vm.b.score}`, CX - 230, barcodeTop, 460, barcodeH);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = C.ink;
+  ctx.font = font(500, 21, MONO);
+  if ('letterSpacing' in ctx) ctx.letterSpacing = '4px';
+  ctx.fillText(`${vm.no.replace('#', '')}-${vm.diff}`, CX, barcodeNumY);
+  if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+
+  ctx.fillStyle = C.soft;
+  ctx.font = font(500, 21);
+  ctx.fillText('재미로 보는 연애·연락 성향 밈 테스트입니다', CX, footY1);
+  ctx.fillStyle = C.faint;
+  ctx.font = font(400, 19);
+  ctx.fillText('(의학적 진단 아님) · 쌍방 케미는 재미로만 봐주세요 ㅎ', CX, footY2);
+
+  const captionY = Math.min(1898, Math.round((bodyBottom + 18 + H) / 2) + 8);
+  ctx.fillStyle = '#DCADC0';
+  ctx.font = font(600, 21);
+  ctx.fillText('쌍방 케미 영수증 · 친구/연인에게 도전장 던져보기', CX, captionY);
+  drawSparkle(ctx, 70, captionY - 8, 11, C.hot2, 0.7);
+  drawSparkle(ctx, W - 70, captionY - 8, 11, C.hot2, 0.7);
+
+  canvas.__layout = { bodyTop, bodyBottom, captionY };
+  return canvas;
+}
+
+export async function renderDuoStoryCanvas(canvas, vm) {
+  await ensureCanvasFonts(
+    `${vm.a.nick} ${vm.b.nick} ${vm.chemistry.name} ${vm.chemistry.tag} ${vm.chemistry.desc} ${vm.line} ${vm.modeCombo.label} ${vm.modeCombo.note} ${METRICS.map((m) => m.name).join(' ')}`
+  );
+  drawDuoStoryCanvas(canvas, vm);
+  return canvas;
+}
+
+export async function renderDuoStoryPng(vm) {
+  const canvas = document.createElement('canvas');
+  return renderDuoStoryCanvas(canvas, vm);
+}
+
+export async function duoStoryBlob(vm) {
+  const canvas = await renderDuoStoryPng(vm);
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
       if (blob) resolve(blob);
