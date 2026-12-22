@@ -2,7 +2,7 @@
 // 실행: npm run build && npm run verify
 // (Playwright 브라우저: PLAYWRIGHT_BROWSERS_PATH, 로컬 공용 모듈 /workspace/.tools/pw 자동 사용)
 import http from 'node:http';
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, copyFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -19,6 +19,11 @@ import {
   questionFor,
   normalizeMode,
   modeInfo,
+  KMONG_URL,
+  KMONG_BANNER,
+  COUPANG_ITEMS,
+  COUPANG_DISCLOSURE,
+  coupangItemFor,
 } from '../src/data.js';
 
 // Playwright: 일반 환경에서는 로컬 node_modules, 이 작업 환경에서는 공용 모듈을 사용
@@ -243,6 +248,64 @@ try {
   check('v3 데이터: 5등급 모두 모드별 부제·처방 3줄 서로 다름', gradeModesOk);
   const memeOk = GRADES.every((g) => g.meme && g.roast && Array.isArray(g.traits) && g.traits.length === 3 && g.traits.every((x) => x.length > 5));
   check('v3 데이터: 5등급 모두 밈 별명·한 줄 팩폭·카톡 특징 3줄', memeOk);
+
+  // v3.1 데이터: 수익화 2트랙 (크몽 외주 배너 + 쿠팡 파트너스 준비형 슬롯)
+  check(
+    'v3.1 데이터: 크몽 #962461 링크·배너 문구',
+    KMONG_URL === 'https://kmong.com/gig/962461' &&
+      KMONG_BANNER.title === '이런 바이럴 웹·가게 홈페이지 만들어 드려요' &&
+      KMONG_BANNER.desc === 'T.P STUDIO · 모바일 반응형 15만 원부터'
+  );
+  check(
+    'v3.1 데이터: COUPANG_ITEMS 5등급 슬롯 · url 전부 빈 값(가짜 링크 0)',
+    COUPANG_ITEMS.length === 5 &&
+      COUPANG_ITEMS.every((it, i) => it.gradeIdx === i && it.gradeLevel === GRADES[i].level && it.gradeName === GRADES[i].name && it.slot === '새벽 3시 멘탈 진정템' && it.url === '') &&
+      COUPANG_ITEMS.every((it) => it.name.length > 1 && it.reason.length > 3),
+    JSON.stringify(COUPANG_ITEMS.map((it) => it.url))
+  );
+  check(
+    'v3.1 데이터: COUPANG_DISCLOSURE 대가성 문구',
+    COUPANG_DISCLOSURE === '이 포스팅은 쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.'
+  );
+  check(
+    'v3.1 쿠팡 슬롯 로직: 빈 url→미노출(null), http(s) url 채우면 노출, javascript: 차단',
+    [0, 1, 2, 3, 4].every((i) => coupangItemFor(i) === null) &&
+      coupangItemFor(3, [{ gradeIdx: 3, url: 'https://link.coupang.com/a/test' }])?.url === 'https://link.coupang.com/a/test' &&
+      coupangItemFor(3, [{ gradeIdx: 3, url: '   ' }]) === null &&
+      coupangItemFor(3, [{ gradeIdx: 3, url: 'javascript:alert(1)' }]) === null
+  );
+
+  // v3.1 OG 썸네일 + 메타 태그 (절대 URL)
+  const publicOg = path.join(ROOT, 'public', 'og-image.png');
+  const distOg = path.join(DIST, 'og-image.png');
+  const publicOgSize = existsSync(publicOg) ? pngSize(publicOg) : null;
+  check(
+    'v3.1 OG: public/og-image.png 1200×630 PNG',
+    !!publicOgSize && publicOgSize.sig.startsWith('89504e47') && publicOgSize.w === 1200 && publicOgSize.h === 630 && publicOgSize.bytes > 30000,
+    JSON.stringify(publicOgSize)
+  );
+  check('v3.1 OG: dist/og-image.png 빌드 산출물 포함', existsSync(distOg) && readFileSync(distOg).equals(readFileSync(publicOg)));
+  if (existsSync(distOg)) copyFileSync(distOg, path.join(DOWNLOADS, 'menhera-v31-og.png'));
+  const htmlMeta = (html, key) => {
+    const re = new RegExp(`<meta[^>]*(?:property|name)=["']${key}["'][^>]*content=["']([^"']*)["']`, 'i');
+    const m = html.match(re);
+    return m ? m[1] : '';
+  };
+  const distHtml = readFileSync(path.join(DIST, 'index.html'), 'utf8');
+  const ogImageAbs = 'https://taehwan2450-wq.github.io/menhera-receipt/og-image.png';
+  const ogUrlAbs = 'https://taehwan2450-wq.github.io/menhera-receipt/';
+  check(
+    'v3.1 메타: og:type/og:title/og:description',
+    htmlMeta(distHtml, 'og:type') === 'website' && htmlMeta(distHtml, 'og:title').includes('연락 멘헤라 영수증') && htmlMeta(distHtml, 'og:title').includes('읽씹 30분째') && htmlMeta(distHtml, 'og:description').length > 20,
+    JSON.stringify({ type: htmlMeta(distHtml, 'og:type'), title: htmlMeta(distHtml, 'og:title') })
+  );
+  check('v3.1 메타: og:image 절대 URL', htmlMeta(distHtml, 'og:image') === ogImageAbs, htmlMeta(distHtml, 'og:image'));
+  check('v3.1 메타: og:url 절대 URL', htmlMeta(distHtml, 'og:url') === ogUrlAbs, htmlMeta(distHtml, 'og:url'));
+  check(
+    'v3.1 메타: twitter:card summary_large_image + twitter:image 절대 URL',
+    htmlMeta(distHtml, 'twitter:card') === 'summary_large_image' && htmlMeta(distHtml, 'twitter:image') === ogImageAbs,
+    JSON.stringify({ card: htmlMeta(distHtml, 'twitter:card'), img: htmlMeta(distHtml, 'twitter:image') })
+  );
 
   const gradeProbes = [
     { picks: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], level: 0 },
@@ -501,6 +564,20 @@ try {
       saveH: q('#save-png').getBoundingClientRect().height,
       bodyText: document.body.innerText,
       bodyBg: getComputedStyle(q('.paper.receipt')).backgroundColor,
+      kmong: (() => {
+        const a = q('#kmong-banner');
+        if (!a) return null;
+        return {
+          href: a.getAttribute('href'),
+          target: a.getAttribute('target'),
+          rel: a.getAttribute('rel'),
+          text: a.innerText.replace(/\s+/g, ' ').trim(),
+          h: Math.round(a.getBoundingClientRect().height),
+        };
+      })(),
+      coupangSlots: all('#coupang-slot, .promo-coupang, #coupang-link, #coupang-disclosure').length,
+      hasUpsell: !!q('#open-upsell') || !!q('.coupon'),
+      hasModal: !!q('.modal-backdrop, .modal'),
       elementsOutside: all('.stage *')
         .filter((el) => {
           const cs = getComputedStyle(el);
@@ -530,7 +607,24 @@ try {
   check('결과: 하단 고지문 (의학적 진단 아님)', resDom.foot.includes('재미로 보는 연애·연락 성향 밈 테스트입니다') && resDom.foot.includes('의학적 진단 아님'), resDom.foot);
   check('결과: 가로 오버플로 0', resDom.scrollW <= resDom.innerW + 1 && resDom.elementsOutside.length === 0, `scrollW=${resDom.scrollW}, elements=${JSON.stringify(resDom.elementsOutside)}`);
   check('결과: 저장 버튼 44px 이상', resDom.saveH >= 44, `h=${resDom.saveH}`);
-  check('결과: 990원 업셀 카드 문구', resDom.bodyText.includes('커플 쌍방 멘헤라 궁합 리포트') && resDom.bodyText.includes('990원 · 출시 알림 받기'), 'missing upsell copy');
+  check('v3.1 결과: 가짜 990원 목업·업셀 모달 완전 제거', resDom.hasUpsell === false && resDom.hasModal === false && !resDom.bodyText.includes('990원') && !resDom.bodyText.includes('커플 쌍방 멘헤라 궁합 리포트') && !resDom.bodyText.includes('출시 알림'), JSON.stringify({ hasUpsell: resDom.hasUpsell, hasModal: resDom.hasModal }));
+  check(
+    'v3.1 결과: 크몽 #962461 배너 링크·문구·새 탭 속성',
+    !!resDom.kmong &&
+      resDom.kmong.href === 'https://kmong.com/gig/962461' &&
+      resDom.kmong.target === '_blank' &&
+      /\bnoopener\b/.test(resDom.kmong.rel || '') &&
+      /\bnoreferrer\b/.test(resDom.kmong.rel || '') &&
+      resDom.kmong.text.includes('이런 바이럴 웹·가게 홈페이지 만들어 드려요') &&
+      resDom.kmong.text.includes('T.P STUDIO · 모바일 반응형 15만 원부터') &&
+      resDom.kmong.h >= 44,
+    JSON.stringify(resDom.kmong)
+  );
+  check(
+    'v3.1 결과: 빈 쿠팡 슬롯 미노출 (카드·대가성 문구 없음)',
+    resDom.coupangSlots === 0 && !resDom.bodyText.includes('쿠팡 파트너스') && !resDom.bodyText.includes('새벽 3시 멘탈 진정템'),
+    JSON.stringify({ coupangSlots: resDom.coupangSlots })
+  );
   check('v3 결과: 도전장 만들기/멘트 복사/다시 뽑기 버튼', resDom.bodyText.includes('내 닉네임 넣고 친구/연인 도전장 만들기') && resDom.bodyText.includes('멘트 복사') && resDom.bodyText.includes('다시 뽑기'));
 
   const resultLayout = await layoutReport(page);
@@ -540,6 +634,28 @@ try {
   await page.screenshot({ path: path.join(DOWNLOADS, 'menhera-v3-result.png'), fullPage: true });
   await page.screenshot({ path: path.join(DOWNLOADS, 'menhera-receipt-mobile.png'), fullPage: true });
   await page.screenshot({ path: path.join(QA, 'result-mobile-viewport.png') });
+
+  // v3.1 수익화 CTA 실제 캡처 + 크몽 #962461 새 탭 클릭 검증
+  await page.locator('#monetize').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(250);
+  await page.locator('#monetize').screenshot({ path: path.join(DOWNLOADS, 'menhera-v31-result-cta.png') });
+  await page.screenshot({ path: path.join(QA, 'result-cta-mobile.png') });
+  await mobileCtx.route('https://kmong.com/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: '<!doctype html><title>kmong verify stub</title>ok' })
+  );
+  const [kmongPopup] = await Promise.all([
+    mobileCtx.waitForEvent('page', { timeout: 5000 }).catch(() => null),
+    page.click('#kmong-banner'),
+  ]);
+  let popupUrl = '';
+  if (kmongPopup) {
+    await kmongPopup.waitForLoadState('domcontentloaded').catch(() => {});
+    popupUrl = kmongPopup.url();
+    await kmongPopup.close();
+  }
+  await mobileCtx.unroute('https://kmong.com/**');
+  check('v3.1 크몽 배너 클릭: 새 탭으로 https://kmong.com/gig/962461 열림', popupUrl === 'https://kmong.com/gig/962461', popupUrl);
+  await page.locator('#monetize').scrollIntoViewIfNeeded();
 
   // PNG 저장 (다운로드 이벤트)
   const [download] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.click('#save-png')]);
@@ -573,31 +689,6 @@ try {
   check('링크 복사: 쿼리 파라미터 n/s/t/m/q/o/r(모드)', shared.searchParams.get('n') === '태환' && shared.searchParams.get('s') === `${expected.score}` && shared.searchParams.get('t') === `${expected.gradeIdx}` && shared.searchParams.get('m') === expected.metrics.join('-') && shared.searchParams.get('q') === `${expected.top.qIndex}` && shared.searchParams.get('o') === `${expected.top.oIndex}` && shared.searchParams.get('r') === 'some', clipboard);
   const toastAfterCopy = await page.textContent('.toast');
   check('링크 복사: 토스트 피드백', toastAfterCopy.includes('도전장 링크 복사 완료'), toastAfterCopy);
-
-  // 990원 업셀 모달
-  await page.click('#open-upsell');
-  await page.waitForSelector('.modal');
-  await page.waitForTimeout(200);
-  const modalInfo = await page.evaluate(() => {
-    const m = document.querySelector('.modal');
-    return { text: m.innerText.replace(/\s+/g, ' '), role: m.getAttribute('role'), ariaModal: m.getAttribute('aria-modal'), rect: m.getBoundingClientRect().toJSON() };
-  });
-  check('업셀 모달: 열림 + 타이틀', modalInfo.text.includes('커플 쌍방 멘헤라 궁합 리포트') && modalInfo.text.includes('990원'), modalInfo.text.slice(0, 80));
-  check('업셀 모달: role=dialog aria-modal', modalInfo.role === 'dialog' && modalInfo.ariaModal === 'true');
-  check('업셀 모달: 뷰포트 내 배치', modalInfo.rect.x >= 0 && modalInfo.rect.right <= 391 && modalInfo.rect.y >= 0 && modalInfo.rect.bottom <= 845, JSON.stringify(modalInfo.rect));
-  await page.screenshot({ path: path.join(QA, 'upsell-modal-mobile.png') });
-  await page.fill('#notify-contact', 'taehwan@example.com');
-  await page.click('#notify-submit');
-  await page.waitForSelector('#notify-success:not([hidden])');
-  await page.waitForTimeout(200);
-  const successText = await page.textContent('#notify-success');
-  check('업셀 모달: 알림 신청 성공 상태(데모)', successText.includes('신청 완료'), successText);
-  const waitlist = await page.evaluate(() => JSON.parse(localStorage.getItem('menhera_waitlist') || '[]'));
-  check('업셀 모달: localStorage에 신청 기록', waitlist.length === 1 && waitlist[0].contact === 'taehwan@example.com', JSON.stringify(waitlist));
-  await page.screenshot({ path: path.join(QA, 'upsell-modal-success-mobile.png') });
-  await page.keyboard.press('Escape');
-  await page.waitForTimeout(150);
-  check('업셀 모달: ESC 닫기', (await page.locator('.modal-backdrop').count()) === 0);
 
   // 다시 뽑기
   await page.click('#retry-btn');
@@ -877,6 +968,87 @@ try {
   check('v3 데스크톱: 기본 연애 모드 배지', desktopFresh.badge === 'MODE: 연애', desktopFresh.badge);
   check('v3 데스크톱: 응급 등급 100% 일치', expectedDesktop.score === 100 && dres.score === '100%');
   await desktopCtx.close();
+
+  // ═══════════════════════════════════════════════════════════
+  // 5) v3.1 쿠팡 슬롯: COUPANG_ITEMS[4].url을 채우면(번들 인터셉트) 카드 + 대가성 문구가 자동 노출
+  // ═══════════════════════════════════════════════════════════
+  const coupangCtx = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true,
+    locale: 'ko-KR',
+  });
+  let coupangPatched = false;
+  await coupangCtx.route('**/assets/*.js', async (route) => {
+    const res = await route.fetch();
+    let body = await res.text();
+    const re = /(새벽의 붓기 진정용[`'"]\s*,\s*url:\s*)([`'"])\2/;
+    if (re.test(body)) {
+      body = body.replace(re, '$1$2https://link.coupang.com/a/verifytest$2');
+      coupangPatched = true;
+    }
+    await route.fulfill({ response: res, body, headers: { ...res.headers(), 'content-type': 'text/javascript; charset=utf-8' } });
+  });
+  const cpage = await coupangCtx.newPage();
+  const coupangErrors = [];
+  attachErrorLog(cpage, coupangErrors);
+  allErrors.push({ scope: 'coupang', errors: coupangErrors });
+  await cpage.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+  await cpage.evaluate(() => document.fonts.ready);
+  await cpage.waitForTimeout(300);
+  await cpage.fill('#nick-input', '쿠팡테스트');
+  await cpage.click('#start-btn');
+  await cpage.waitForSelector('.q-card[data-q="0"]');
+  for (let i = 0; i < 10; i += 1) {
+    await cpage.waitForSelector(`.q-card[data-q="${i}"]`);
+    await cpage.click(`.q-card[data-q="${i}"] .opt[data-opt="3"]`);
+  }
+  await cpage.waitForSelector('.receipt');
+  await cpage.waitForTimeout(1700);
+  await cpage.evaluate(() => document.fonts.ready);
+  const cInfo = await cpage.evaluate(() => {
+    const q = (s) => document.querySelector(s);
+    const slot = q('#coupang-slot');
+    const link = q('#coupang-link');
+    return {
+      slot: !!slot,
+      grade: slot?.getAttribute('data-grade') || '',
+      text: slot ? slot.innerText.replace(/\s+/g, ' ').trim() : '',
+      href: link?.getAttribute('href') || '',
+      target: link?.getAttribute('target') || '',
+      rel: link?.getAttribute('rel') || '',
+      disclosure: q('#coupang-disclosure')?.textContent || '',
+      kmong: !!q('#kmong-banner'),
+      scrollW: document.documentElement.scrollWidth,
+      innerW: window.innerWidth,
+    };
+  });
+  console.log('COUPANG filled slot:', JSON.stringify({ ...cInfo, patched: coupangPatched }));
+  check(
+    'v3.1 쿠팡 슬롯(URL 채움): 번들 패치 성공 + Lv.4 카드 자동 노출',
+    coupangPatched && cInfo.slot && cInfo.grade === '4' && cInfo.text.includes('새벽 3시 멘탈 진정템') && cInfo.text.includes('눈가 냉찜질 안대') && cInfo.kmong,
+    JSON.stringify(cInfo)
+  );
+  check(
+    'v3.1 쿠팡 슬롯(URL 채움): 대가성 문구 + 새 탭 링크 속성(noopener noreferrer sponsored)',
+    cInfo.disclosure === COUPANG_DISCLOSURE &&
+      cInfo.href === 'https://link.coupang.com/a/verifytest' &&
+      cInfo.target === '_blank' &&
+      /\bnoopener\b/.test(cInfo.rel) &&
+      /\bnoreferrer\b/.test(cInfo.rel) &&
+      /\bsponsored\b/.test(cInfo.rel),
+    JSON.stringify({ disclosure: cInfo.disclosure, href: cInfo.href, rel: cInfo.rel })
+  );
+  if (cInfo.slot) {
+    const cLayout = await layoutReport(cpage);
+    console.log('COUPANG layout:', JSON.stringify(cLayout));
+    check('v3.1 쿠팡 슬롯(URL 채움): 390px 잘림·겹침 0건', cLayout.clippedCount === 0 && cLayout.overlapCount === 0 && cLayout.scrollW <= cLayout.innerW + 1, JSON.stringify(cLayout));
+    await cpage.locator('#monetize').scrollIntoViewIfNeeded();
+    await cpage.waitForTimeout(200);
+    await cpage.screenshot({ path: path.join(QA, 'result-coupang-filled-mobile.png'), fullPage: true });
+  }
+  await coupangCtx.close();
 } catch (err) {
   console.error('VERIFY ERROR:', err && err.stack ? err.stack : err);
   failures.push(`ERROR: ${err && err.message ? err.message : err}`);

@@ -15,6 +15,10 @@ import {
   questionFor,
   modeInfo,
   buildStoryCopy,
+  KMONG_URL,
+  KMONG_BANNER,
+  COUPANG_DISCLOSURE,
+  coupangItemFor,
 } from './data.js';
 import {
   storyBlob,
@@ -451,17 +455,38 @@ function duoTeaserCardHtml() {
     </button>`;
 }
 
-function couponHtml() {
+/* v3.1 수익화 2트랙 — ① 크몽 #962461 외주 유입(실제 작동) ② 쿠팡 파트너스 준비형 슬롯 */
+function monetizeHtml(vm) {
+  const item = coupangItemFor(vm.gradeIdx);
+  // url이 빈 값이면 item === null → 카드·대가성 문구 모두 DOM에 아예 만들지 않는다.
+  const coupang = item
+    ? `
+      <div class="promo-card promo-coupang" id="coupang-slot" data-grade="${item.gradeIdx}">
+        <div class="promo-top">
+          <span class="promo-kicker mono">TRACK 02 · 추천템</span>
+          <span class="promo-pill mono">${esc(item.gradeLevel)} · ${esc(item.gradeName)}</span>
+        </div>
+        <span class="promo-slot mono">${esc(item.slot || '새벽 3시 멘탈 진정템')}</span>
+        <span class="promo-title">${esc(item.name)}</span>
+        <span class="promo-desc">${esc(item.reason)}</span>
+        <a class="promo-cta promo-link" id="coupang-link" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer sponsored">쿠팡에서 보기 →</a>
+        <p class="promo-disclosure" id="coupang-disclosure">${esc(COUPANG_DISCLOSURE)}</p>
+      </div>`
+    : '';
   return `
-    <button type="button" class="coupon" id="open-upsell" aria-haspopup="dialog">
-      <div class="coupon-top">
-        <span class="coupon-kicker mono">NEXT RECEIPT · COMING SOON</span>
-        <span class="coupon-price">990원</span>
-      </div>
-      <div class="coupon-title">커플 쌍방 멘헤라 궁합 리포트</div>
-      <div class="coupon-desc">쌍방 지수 비교 · 서로의 발작 버튼 · 화해 주파수 궁합</div>
-      <div class="coupon-cta">990원 · 출시 알림 받기 →</div>
-    </button>`;
+    <section class="monetize" id="monetize" aria-label="제작 문의 · 추천템">
+      <div class="monetize-cap mono">MADE BY T.P STUDIO · 2 TRACKS</div>
+      <a class="promo-card promo-kmong" id="kmong-banner" href="${KMONG_URL}" target="_blank" rel="noopener noreferrer">
+        <span class="promo-top">
+          <span class="promo-kicker mono">${esc(KMONG_BANNER.kicker)}</span>
+          <span class="promo-pill mono">${esc(KMONG_BANNER.pill)}</span>
+        </span>
+        <span class="promo-title">${esc(KMONG_BANNER.title)}</span>
+        <span class="promo-desc">${esc(KMONG_BANNER.desc)}</span>
+        <span class="promo-cta">${esc(KMONG_BANNER.cta)}</span>
+      </a>
+      ${coupang}
+    </section>`;
 }
 
 function personalResultHtml(vm, fresh) {
@@ -499,8 +524,8 @@ function personalResultHtml(vm, fresh) {
       <pre class="sc-text" id="story-copy-text">${esc(storyCopy)}</pre>
       <button type="button" class="btn btn-outline btn-copy-story" id="copy-story">멘트 복사</button>
     </section>
-    ${couponHtml()}
-    <p class="under-note">영수증을 인스타 스토리에 올리고 친구에게 도전장을 던져보세요 · 아래 궁합 리포트는 출시 알림용 미리보기예요</p>`;
+    ${monetizeHtml(vm)}
+    <p class="under-note">영수증을 인스타 스토리에 올리고 친구에게 도전장을 던져보세요 · 이런 바이럴 웹이 필요하면 아래 배너를 눌러보세요</p>`;
 }
 
 function duoCardHtml(fresh = false) {
@@ -926,7 +951,6 @@ function bindResult() {
     state.screen = 'quiz';
     render();
   });
-  document.getElementById('open-upsell').addEventListener('click', openUpsell);
 }
 
 function bindShared() {
@@ -938,75 +962,6 @@ function bindShared() {
     state.screen = 'home';
     render();
   });
-}
-
-/* ───────────────────────── 990원 업셀 미리보기 모달 ───────────────────────── */
-function openUpsell() {
-  if (document.querySelector('.modal-backdrop')) return;
-  if (toastEl) toastEl.classList.remove('show');
-  const opener = document.activeElement;
-  const backdrop = document.createElement('div');
-  backdrop.className = 'modal-backdrop';
-  backdrop.innerHTML = `
-    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="upsell-title" tabindex="-1">
-      <button type="button" class="modal-x" aria-label="닫기">✕</button>
-      <div class="kicker">COMING SOON · 990원</div>
-      <h2 id="upsell-title">커플 쌍방<br>멘헤라 궁합 리포트</h2>
-      <p class="modal-desc">두 사람의 영수증을 나란히 찍어<br>“우리가 서로를 얼마나 흔드는지” 한 장으로 뽑아드려요.</p>
-      <ul class="modal-list">
-        <li>쌍방 멘헤라 지수 나란히 비교</li>
-        <li>서로의 최대 발작 버튼 TOP 3</li>
-        <li>화해 주파수 궁합 (장문형 vs 쿨형)</li>
-        <li>커플용 응급 진정 처방 3줄</li>
-      </ul>
-      <hr class="dash" />
-      <div id="notify-form-wrap">
-        <form id="notify-form" autocomplete="off">
-          <div class="field-head">
-            <label class="field-label" for="notify-contact">이메일 또는 카톡 ID <em>선택</em></label>
-          </div>
-          <input id="notify-contact" type="text" maxlength="40" placeholder="출시되면 여기로 알려드릴게요" />
-          <button class="btn btn-primary" type="submit" id="notify-submit">출시 알림 받기</button>
-        </form>
-        <p class="modal-note">지금은 결제가 진행되지 않아요 · 출시 알림 수요 확인용 미리보기</p>
-      </div>
-      <div class="modal-success" id="notify-success" hidden>
-        신청 완료! 출시되면 가장 먼저 알려드릴게요
-        <span>데모 화면이며 실제 결제·발송은 없어요</span>
-      </div>
-    </div>`;
-  document.body.appendChild(backdrop);
-  const modal = backdrop.querySelector('.modal');
-
-  const onKey = (e) => {
-    if (e.key === 'Escape') close();
-  };
-  function close() {
-    document.removeEventListener('keydown', onKey);
-    backdrop.remove();
-    if (opener && typeof opener.focus === 'function') opener.focus();
-  }
-  document.addEventListener('keydown', onKey);
-  backdrop.addEventListener('click', (e) => {
-    if (e.target === backdrop) close();
-  });
-  backdrop.querySelector('.modal-x').addEventListener('click', close);
-  backdrop.querySelector('#notify-form').addEventListener('submit', (e) => {
-    e.preventDefault();
-    const input = backdrop.querySelector('#notify-contact');
-    const contact = input.value.trim().slice(0, 40);
-    try {
-      const list = JSON.parse(window.localStorage.getItem('menhera_waitlist') || '[]');
-      list.push({ contact, at: new Date().toISOString() });
-      window.localStorage.setItem('menhera_waitlist', JSON.stringify(list));
-    } catch {
-      /* 저장 실패해도 데모 성공 화면은 보여줌 */
-    }
-    backdrop.querySelector('#notify-form-wrap').hidden = true;
-    backdrop.querySelector('#notify-success').hidden = false;
-    showToast('출시 알림 신청 완료! (데모 · 실제 결제 없음)');
-  });
-  modal.focus();
 }
 
 /* ───────────────────────── 시작 ───────────────────────── */

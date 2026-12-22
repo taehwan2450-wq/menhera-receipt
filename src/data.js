@@ -11,6 +11,81 @@ export const METRICS = [
   { key: 'recover', name: '화해 회복력' },
 ];
 
+/* ───────────────────────── 수익화 2트랙 (v3.1) ───────────────────────── */
+// 트랙 1 — 실제 작동: T.P STUDIO 외주 유입 배너 (크몽 판매글 #962461)
+export const KMONG_URL = 'https://kmong.com/gig/962461';
+export const KMONG_BANNER = {
+  kicker: 'TRACK 01 · 바이럴 웹 외주',
+  pill: '제작 문의',
+  title: '이런 바이럴 웹·가게 홈페이지 만들어 드려요',
+  desc: 'T.P STUDIO · 모바일 반응형 15만 원부터',
+  cta: '크몽에서 견적 보기 →',
+};
+
+// 트랙 2 — 쿠팡 파트너스 준비형 슬롯.
+// 지금은 모든 url이 빈 문자열이라 화면에 아무것도 노출되지 않는다(가짜·더미 링크 금지).
+// 발급받은 쿠팡 파트너스 링크를 해당 등급의 url에 넣으면 카드 + 대가성 고지가 자동으로 뜬다.
+export const COUPANG_DISCLOSURE =
+  '이 포스팅은 쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.';
+
+export const COUPANG_ITEMS = [
+  {
+    gradeIdx: 0,
+    gradeLevel: 'Lv.0',
+    gradeName: 'AI급 냉혈한',
+    slot: '새벽 3시 멘탈 진정템',
+    name: '침묵의 무음 벽시계',
+    reason: '초침 소리도 신경 쓰이는 새벽, 시간을 덜 보게 해줄 물건',
+    url: '',
+  },
+  {
+    gradeIdx: 1,
+    gradeLevel: 'Lv.1',
+    gradeName: '쿨내나는 어른',
+    slot: '새벽 3시 멘탈 진정템',
+    name: '캐모마일 허브티',
+    reason: '기다리는 동안 손에 쥐고 있을 따뜻한 한 잔',
+    url: '',
+  },
+  {
+    gradeIdx: 2,
+    gradeLevel: 'Lv.2',
+    gradeName: '적당히 쫄보',
+    slot: '새벽 3시 멘탈 진정템',
+    name: '손가락 스트레스 볼',
+    reason: '답장 올 때까지 쥐어짜면 마음이 조금 풀리는 용도',
+    url: '',
+  },
+  {
+    gradeIdx: 3,
+    gradeLevel: 'Lv.3',
+    gradeName: '카톡 감시자',
+    slot: '새벽 3시 멘탈 진정템',
+    name: '새벽 감성 무드등',
+    reason: '폰 대신 볼 것을 하나 두면 읽씹 확인 횟수가 줄어든다',
+    url: '',
+  },
+  {
+    gradeIdx: 4,
+    gradeLevel: 'Lv.4',
+    gradeName: '새벽 3시 장문 장인',
+    slot: '새벽 3시 멘탈 진정템',
+    name: '눈가 냉찜질 안대',
+    reason: '장문 쓰고 울다가 잠 못 이룬 새벽의 붓기 진정용',
+    url: '',
+  },
+];
+
+// 등급별 쿠팡 슬롯 1개를 돌려준다. url이 비었거나 http(s)가 아니면 null → 화면 미노출.
+export function coupangItemFor(gradeIdx, items = COUPANG_ITEMS) {
+  const list = Array.isArray(items) ? items : [];
+  const item = list.find((it) => it && it.gradeIdx === gradeIdx);
+  if (!item) return null;
+  const url = String(item.url || '').trim();
+  if (!/^https?:\/\//i.test(url)) return null;
+  return { ...item, url };
+}
+
 /* ───────────────────────── 모드 (썸 / 연애 중 / 짝사랑 중) ───────────────────────── */
 export const MODES = [
   {

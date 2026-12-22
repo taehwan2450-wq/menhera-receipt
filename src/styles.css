@@ -1560,253 +1560,128 @@ button {
   margin-bottom: 1px;
 }
 
-.coupon {
+/* ── 수익화 2트랙 (v3.1) — 크몽 외주 배너 + 쿠팡 파트너스 슬롯 ── */
+.monetize {
   width: 100%;
-  margin-top: 11px;
+  margin-top: 14px;
+  display: grid;
+  gap: 9px;
+}
+
+.monetize-cap {
+  text-align: center;
+  font-size: 9.5px;
+  letter-spacing: 0.22em;
+  color: var(--on-dark-faint);
+}
+
+.promo-card {
+  position: relative;
   display: block;
+  width: 100%;
   text-align: left;
-  cursor: pointer;
-  background: linear-gradient(135deg, #240d19 0%, #190913 100%);
+  text-decoration: none;
   color: var(--on-dark);
-  border: 1.5px dashed var(--hot);
+  background: linear-gradient(135deg, #240d19 0%, #190913 100%);
+  border: 1.5px solid var(--hot);
   border-radius: 10px;
   padding: 13px 15px 12px;
   box-shadow: 4px 4px 0 rgba(255, 62, 127, 0.4);
   transition: transform 0.08s ease, background-color 0.15s ease;
 }
 
-.coupon:hover {
+a.promo-card:hover {
   background: linear-gradient(135deg, #2e1021 0%, #200b17 100%);
 }
 
-.coupon:active {
+a.promo-card:active {
   transform: translateY(2px);
 }
 
-.coupon-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
+.promo-kmong {
+  border-style: dashed;
 }
 
-.coupon-kicker {
+.promo-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.promo-kicker {
   font-size: 9.5px;
   font-weight: 600;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.14em;
   color: var(--hot-2);
 }
 
-.coupon-price {
-  font-family: var(--font-mono);
+.promo-pill {
+  font-size: 9.5px;
   font-weight: 700;
-  font-size: 11px;
   color: var(--ink);
   background: var(--hot);
-  border: 1.5px solid var(--ink);
   border-radius: 999px;
   padding: 1px 8px;
+  white-space: nowrap;
 }
 
-.coupon-title {
+.promo-slot {
+  display: inline-block;
+  margin-top: 7px;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--ink);
+  background: #ffd7e5;
+  border: 1px solid var(--ink);
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+
+.promo-title {
+  display: block;
   margin-top: 6px;
   font-size: 16.5px;
   font-weight: 900;
   letter-spacing: -0.03em;
+  line-height: 1.32;
   color: #fff2f6;
+  word-break: keep-all;
 }
 
-.coupon-desc {
-  margin-top: 2px;
-  font-size: 11.5px;
-  color: var(--on-dark-soft);
+.promo-desc {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
   font-weight: 500;
+  color: var(--on-dark-soft);
+  word-break: keep-all;
 }
 
-.coupon-cta {
-  margin-top: 8px;
+.promo-cta {
+  display: inline-block;
+  margin-top: 9px;
   font-size: 13px;
   font-weight: 700;
   color: var(--hot-2);
 }
 
-/* ── 모달 ── */
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 80;
-  background: rgba(10, 4, 8, 0.72);
-  backdrop-filter: blur(2px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  animation: fadeIn 0.16s ease-out both;
+.promo-coupang {
+  border-style: solid;
+  border-color: var(--hot-3);
+  background: linear-gradient(135deg, #2a0f1d 0%, #1b0a15 100%);
 }
 
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-.modal {
-  position: relative;
-  width: 100%;
-  max-width: 380px;
-  max-height: calc(100dvh - 32px);
-  overflow-y: auto;
-  background-color: var(--paper);
-  color: var(--ink);
-  border-radius: 12px;
-  padding: 20px 20px 18px;
-  box-shadow: 0 0 0 1.5px var(--ink), 6px 6px 0 var(--hot), 0 24px 50px rgba(0, 0, 0, 0.55);
-  animation: modalIn 0.2s ease-out both;
-  background-image:
-    var(--noise),
-    repeating-linear-gradient(90deg, rgba(255, 62, 127, 0.05) 0 10px, transparent 10px 20px),
-    repeating-linear-gradient(0deg, rgba(255, 62, 127, 0.036) 0 10px, transparent 10px 20px),
-    linear-gradient(180deg, #fff7fa 0%, var(--paper) 50%, #ffe8f0 100%);
-}
-
-@keyframes modalIn {
-  from {
-    opacity: 0;
-    transform: translateY(10px) scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-.modal-x {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  width: 36px;
-  height: 36px;
-  border: 0;
-  background: transparent;
-  font-size: 17px;
-  font-weight: 700;
-  color: var(--ink-soft);
-  cursor: pointer;
-}
-
-.modal .kicker {
-  text-align: left;
-  color: var(--hot-ink);
-}
-
-.modal h2 {
-  margin: 9px 0 0;
-  font-size: 26px;
-  font-weight: 900;
-  line-height: 1.2;
-  letter-spacing: -0.045em;
-}
-
-.modal-desc {
+.promo-disclosure {
   margin: 8px 0 0;
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--ink-soft);
+  font-size: 9px;
+  line-height: 1.45;
+  color: var(--on-dark-faint);
   word-break: keep-all;
 }
 
-.modal-list {
-  list-style: none;
-  margin: 13px 0 0;
-  padding: 0;
-  display: grid;
-  gap: 6px;
-}
-
-.modal-list li {
-  display: flex;
-  gap: 8px;
-  align-items: baseline;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.45;
-}
-
-.modal-list li::before {
-  content: '♥';
-  font-family: var(--font-sans);
-  font-weight: 700;
-  color: var(--hot);
-  font-size: 11px;
-}
-
-.modal .dash {
-  margin: 14px 0 13px;
-}
-
-.modal .field-head {
-  margin-bottom: 2px;
-}
-
-.modal input {
-  width: 100%;
-  height: 42px;
-  border: 0;
-  border-bottom: 2px solid var(--ink);
-  background: transparent;
-  font-size: 15px;
-  font-weight: 600;
-  outline: none;
-  border-radius: 0;
-  -webkit-appearance: none;
-  appearance: none;
-}
-
-.modal input:focus {
-  border-bottom-color: var(--hot);
-}
-
-.modal input::placeholder {
-  color: #b08b9c;
-  font-weight: 400;
-  font-size: 13px;
-}
-
-.modal .btn {
-  margin-top: 13px;
-}
-
-.modal-note {
-  margin: 9px 0 0;
-  text-align: center;
-  font-size: 10.5px;
-  color: var(--ink-faint);
-  line-height: 1.45;
-}
-
-.modal-success {
-  margin-top: 12px;
-  padding: 13px 12px;
-  border: 1.5px dashed var(--hot);
-  border-radius: 8px;
-  background: var(--paper-2);
-  text-align: center;
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 1.5;
-  color: var(--ink);
-}
-
-.modal-success span {
-  display: block;
-  margin-top: 2px;
-  font-size: 10.5px;
-  font-weight: 500;
-  color: var(--ink-soft);
-}
 
 /* ── 토스트 ── */
 .toast {
