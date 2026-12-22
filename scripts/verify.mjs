@@ -131,7 +131,7 @@ try {
   });
   console.log('GRADE probes:', JSON.stringify(probeResults));
   check('채점: 5개 등급 모두 도달 가능 (0/39/55/72/100%)', probeResults.every((r) => r.ok), JSON.stringify(probeResults));
-  check('채점: 0%·100% 경계', computeResult([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]).score === 5 && computeResult([3, 3, 3, 3, 3, 3, 3, 3, 3, 3]).score === 100);
+  check('채점: 0%·100% 경계', computeResult([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]).score === 0 && computeResult([3, 3, 3, 3, 3, 3, 3, 3, 3, 3]).score === 100);
 
   browser = await chromium.launch({ headless: true });
 
